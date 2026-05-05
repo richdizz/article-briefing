@@ -1,0 +1,64 @@
+import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { signIn, type StoredAuth } from "../auth/authUtils";
+
+interface Props {
+  onSignIn: (auth: StoredAuth) => void;
+}
+
+export default function LoginView({ onSignIn }: Props) {
+  const navigate = useNavigate();
+  const [signingIn, setSigningIn] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSignIn() {
+    setSigningIn(true);
+    setError(null);
+    try {
+      const auth = await signIn();
+      onSignIn(auth);
+      navigate("/article", { replace: true });
+    } catch (e) {
+      setError("Sign-in failed. Please try again.");
+      console.error("[ArticleBriefing] Sign-in error:", e);
+    } finally {
+      setSigningIn(false);
+    }
+  }
+
+  return (
+    <div className="view">
+      <div className="view-header">
+        <h1>Article Briefing</h1>
+      </div>
+      <div
+        className="view-body"
+        style={{ display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center", gap: 16 }}
+      >
+        <p style={{ fontSize: 14, color: "#605e5c", textAlign: "center" }}>
+          Sign in with your Microsoft account to get started.
+        </p>
+        {error && (
+          <p style={{ fontSize: 13, color: "#a4262c", textAlign: "center" }}>{error}</p>
+        )}
+        <button
+          onClick={handleSignIn}
+          disabled={signingIn}
+          style={{
+            background: "#0078d4",
+            color: "#fff",
+            border: "none",
+            borderRadius: 4,
+            padding: "10px 24px",
+            fontSize: 14,
+            cursor: signingIn ? "not-allowed" : "pointer",
+            fontFamily: "inherit",
+            opacity: signingIn ? 0.7 : 1,
+          }}
+        >
+          {signingIn ? "Signing in…" : "Sign in with Microsoft"}
+        </button>
+      </div>
+    </div>
+  );
+}

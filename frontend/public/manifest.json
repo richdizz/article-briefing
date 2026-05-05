@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Article Briefing",
+  "version": "0.1.0",
+  "description": "Add news articles to your briefing cart and generate daily briefs.",
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel", "identity"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Article Briefing"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  }
+}
