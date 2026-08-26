@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useParams, useNavigate } from "react-router-dom";
-import { getStoredAuth } from "../auth/authUtils";
+import {
+  deleteCart as deleteDataverseCart,
+  getCart,
+  removeArticle as removeDataverseArticle,
+  renameCart,
+  reorderArticles,
+} from "../dataverse/client";
 import { useSelectedCart } from "../hooks/useSelectedCart";
 import type { Cart } from "../types/cart";
-
-import { BACKEND_BASE } from "../config";
 
 export default function CartDetailView() {
   const { cartId } = useParams<{ cartId: string }>();
@@ -25,20 +29,12 @@ export default function CartDetailView() {
   const dragItem = useRef<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
-  async function authHeaders() {
-    const auth = await getStoredAuth();
-    const h: Record<string, string> = { "Content-Type": "application/json" };
-    if (auth) h["Authorization"] = `Bearer ${auth.accessToken}`;
-    return h;
-  }
-
   async function loadCart() {
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch(`${BACKEND_BASE}/carts/${cartId}`, { headers: await authHeaders() });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const data: Cart = await resp.json();
+      if (!cartId) throw new Error("No article bundle was selected.");
+      const data = await getCart(cartId);
       setCart(data);
       setNameInput(data.name);
     } catch (e) {
@@ -50,16 +46,6 @@ export default function CartDetailView() {
 
   useEffect(() => { loadCart(); }, [cartId]);
 
-  async function patch(body: object): Promise<Cart> {
-    const resp = await fetch(`${BACKEND_BASE}/carts/${cartId}`, {
-      method: "PATCH",
-      headers: await authHeaders(),
-      body: JSON.stringify(body),
-    });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    return resp.json();
-  }
-
   async function saveName() {
     if (!nameInput.trim() || nameInput === cart?.name) {
       setEditingName(false);
@@ -67,7 +53,8 @@ export default function CartDetailView() {
     }
     setSaving(true);
     try {
-      const updated = await patch({ op: "rename", name: nameInput.trim() });
+      if (!cartId) throw new Error("No article bundle was selected.");
+      const updated = await renameCart(cartId, nameInput.trim());
       setCart(updated);
       if (selectedCart?.id === cartId) setSelectedCart({ id: updated.id, name: updated.name });
       setEditingName(false);
@@ -80,7 +67,8 @@ export default function CartDetailView() {
 
   async function removeArticle(articleId: string) {
     try {
-      const updated = await patch({ op: "remove_article", articleId });
+      if (!cartId) throw new Error("No article bundle was selected.");
+      const updated = await removeDataverseArticle(cartId, articleId);
       setCart(updated);
     } catch (e) {
       setError(String(e));
@@ -115,7 +103,8 @@ export default function CartDetailView() {
     setCart({ ...cart, articles: reordered });
 
     try {
-      const updated = await patch({ op: "reorder", articleIds: ids });
+      if (!cartId) throw new Error("No article bundle was selected.");
+      const updated = await reorderArticles(cartId, ids);
       setCart(updated);
     } catch (e) {
       setError(String(e));
@@ -125,10 +114,8 @@ export default function CartDetailView() {
 
   async function deleteCart() {
     try {
-      await fetch(`${BACKEND_BASE}/carts/${cartId}`, {
-        method: "DELETE",
-        headers: await authHeaders(),
-      });
+      if (!cartId) throw new Error("No article bundle was selected.");
+      await deleteDataverseCart(cartId);
       if (selectedCart?.id === cartId) setSelectedCart(null);
       navigate("/cart");
     } catch (e) {
@@ -285,6 +272,7 @@ export default function CartDetailView() {
       <nav className="nav">
         <NavLink to="/cart" className={({ isActive }) => isActive ? "active" : ""}>🗂 Cart</NavLink>
         <NavLink to="/article" className={({ isActive }) => isActive ? "active" : ""}>📄 Article</NavLink>
+        <NavLink to="/settings">⚙ Settings</NavLink>
       </nav>
     </div>
   );

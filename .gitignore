@@ -8,31 +8,7 @@ Thumbs.db
 *.swp
 *.swo
 
-# ── Backend (Python / Azure Functions) ───────────────────────────────────────
-backend/__pycache__/
-backend/.python_packages/
-backend/.venv/
-backend/local.settings.json
-
 # ── Frontend (Node / Webpack) ─────────────────────────────────────────────────
 frontend/node_modules/
 frontend/dist/
 frontend/*.js.map
-
-# ── Frontend environment files (contain secrets / deployment URLs) ────────────
-frontend/.env
-frontend/.env.production
-frontend/.env.local
-frontend/.env.*.local
-
-# ── Terraform ─────────────────────────────────────────────────────────────────
-infra/.terraform/
-infra/.terraform.lock.hcl
-infra/terraform.tfstate
-infra/terraform.tfstate.backup
-infra/terraform.tfvars
-infra/*.tfplan
-infra/*.tfplan.json
-
-# ── Deployment artefacts ──────────────────────────────────────────────────────
-deploy_backend.zip

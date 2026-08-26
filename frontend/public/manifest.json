@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Article Briefing",
   "version": "0.1.0",
-  "description": "Add news articles to your briefing cart and generate daily briefs.",
+  "description": "Collect news articles in Dataverse briefing bundles.",
   "permissions": ["activeTab", "scripting", "storage", "sidePanel", "identity"],
   "host_permissions": ["<all_urls>"],
   "action": {

@@ -1,10 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { getStoredAuth } from "../auth/authUtils";
+import { createCart as createDataverseCart, listCarts } from "../dataverse/client";
 import { useSelectedCart } from "../hooks/useSelectedCart";
 import type { Cart } from "../types/cart";
-
-import { BACKEND_BASE } from "../config";
 
 type CartSummary = Pick<Cart, "id" | "name" | "createdBy" | "createdAt" | "articles">;
 
@@ -17,20 +15,11 @@ export default function CartView() {
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
 
-  async function authHeaders() {
-    const auth = await getStoredAuth();
-    const h: Record<string, string> = { "Content-Type": "application/json" };
-    if (auth) h["Authorization"] = `Bearer ${auth.accessToken}`;
-    return h;
-  }
-
   async function loadCarts() {
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch(`${BACKEND_BASE}/carts`, { headers: await authHeaders() });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      setCarts(await resp.json());
+      setCarts(await listCarts());
     } catch (e) {
       setError(String(e));
     } finally {
@@ -45,13 +34,7 @@ export default function CartView() {
     setCreating(true);
     setError(null);
     try {
-      const resp = await fetch(`${BACKEND_BASE}/carts`, {
-        method: "POST",
-        headers: await authHeaders(),
-        body: JSON.stringify({ name: newName.trim() }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const cart: Cart = await resp.json();
+      const cart = await createDataverseCart(newName.trim());
       setSelectedCart({ id: cart.id, name: cart.name });
       setNewName("");
       navigate("/article");
@@ -156,6 +139,7 @@ export default function CartView() {
       <nav className="nav">
         <NavLink to="/cart" className={({ isActive }) => isActive ? "active" : ""}>🗂 Cart</NavLink>
         <NavLink to="/article" className={({ isActive }) => isActive ? "active" : ""}>📄 Article</NavLink>
+        <NavLink to="/settings">⚙ Settings</NavLink>
       </nav>
     </div>
   );

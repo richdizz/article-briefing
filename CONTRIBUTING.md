@@ -1,67 +1,36 @@
 # Contributing to Article Briefing
 
-Thank you for your interest in contributing! This document outlines the process for reporting bugs, proposing features, and submitting pull requests.
+Thank you for your interest in contributing.
 
-## Code of Conduct
+## Reporting issues
 
-Please be respectful and constructive in all interactions. We follow the [Contributor Covenant](https://www.contributor-covenant.org/) code of conduct.
+Search existing issues before opening a new one. Include reproduction steps,
+expected and actual behavior, browser and OS versions, and relevant error messages.
 
-## Reporting Bugs
+## Submitting pull requests
 
-1. Search [existing issues](../../issues) to avoid duplicates.
-2. Open a new issue with:
-   - A clear title and description.
-   - Steps to reproduce the bug.
-   - Expected vs. actual behaviour.
-   - Browser version, OS, and any relevant error messages or screenshots.
+1. Fork the repository and create a focused branch.
+2. Follow the local development setup in the README.
+3. Keep changes focused and do not commit credentials.
+4. Run `npm run build` from `frontend/`.
+5. Open a pull request with a clear description of the change and its motivation.
 
-## Requesting Features
+## Project structure
 
-Open an issue tagged **enhancement** with a description of the use case and why it would benefit other users.
+| Path | Description |
+| --- | --- |
+| `frontend/` | Edge extension built with React, TypeScript, and Webpack |
+| `frontend/src/dataverse/` | Runtime organization configuration and Dataverse Web API client |
 
-## Submitting Pull Requests
+## Development environment
 
-1. **Fork** the repo and create your branch from `main`:
-   ```bash
-   git checkout -b feat/my-feature
-   ```
+- Node.js 18 or newer
+- Microsoft Edge
+- A Dataverse development environment
+- An Entra ID public client app with delegated Dynamics CRM access
 
-2. **Set up local development** — follow the [Local Development](README.md#local-development) section in the README.
+## Secrets and credentials
 
-3. **Make your changes**, keeping commits focused and descriptive.
-
-4. **Test your changes:**
-   - Backend: run `func start` and exercise the endpoints manually or via the extension.
-   - Frontend: run `npm run dev` in `frontend/` and reload the extension in Edge.
-   - Terraform changes: run `terraform validate && terraform plan` in `infra/`.
-
-5. **Open a pull request** against `main` with a clear description of what and why.
-
-## Project Structure
-
-| Directory | Description |
-|-----------|-------------|
-| `backend/` | Azure Functions (Python) — article inference, cart CRUD, MCP server |
-| `frontend/` | Edge extension (React + TypeScript + Webpack) |
-| `infra/` | Terraform configuration for all Azure resources |
-| `deploy.sh` | Helper script for full infrastructure + backend deployment |
-
-## Development Environment
-
-- Python 3.11+
-- Node.js 18+
-- Azure Functions Core Tools v4
-- Terraform ≥ 1.7
-- Azure CLI
-
-See the README for detailed setup instructions.
-
-## Secrets and Credentials
-
-**Never commit secrets.** The following files are gitignored and must not be added to source control:
-- `backend/local.settings.json` — copy from `backend/local.settings.json.example`
-- `frontend/.env` — copy from `frontend/.env.example`
-- `frontend/.env.production` — copy from `frontend/.env.production.example`
-- `infra/terraform.tfvars`
-
-If you accidentally commit a credential, treat it as compromised and rotate it immediately.
+Never commit secrets. The extension stores its non-secret tenant ID, client ID, and
+service endpoints in browser-local settings. It uses PKCE and must not contain a
+client secret.

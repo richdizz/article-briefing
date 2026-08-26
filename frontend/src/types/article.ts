@@ -3,7 +3,7 @@ export interface ArticleMetadata {
   title: string | null;
   author: string | null;
   publishDate: string | null;
-  /** Article body extracted by AI from Readability HTML */
+  /** Article body extracted from the page content */
   body: string | null;
   /** URL of the article page */
   url: string;
@@ -14,7 +14,7 @@ export interface ArticleContentMessage {
   type: "ARTICLE_CONTENT";
   /** Plain text fallback (article.textContent) */
   readableText: string;
-  /** Readability-cleaned HTML — sent to AI for body + metadata extraction */
+  /** Readability-cleaned HTML sent to the configured inference flow */
   readableHtml: string;
   readableTitle: string;
   /** All meta properties from the page head + raw _jsonLd */

@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { getStoredAuth } from "../auth/authUtils";
+import {
+  addArticle,
+  getCart,
+  inferArticle,
+  removeArticle,
+} from "../dataverse/client";
 import { useSelectedCart } from "../hooks/useSelectedCart";
 import type { ArticleContentMessage, ArticleMetadata } from "../types/article";
-import type { Cart, CartArticle } from "../types/cart";
-
-import { BACKEND_BASE } from "../config";
-const BACKEND_URL = `${BACKEND_BASE}/article`;
+import type { CartArticle } from "../types/cart";
 
 type ViewState =
   | { status: "extracting" }
@@ -30,18 +32,95 @@ function MetaField({ label, value }: { label: string; value: string | null }) {
   );
 }
 
+function EditableField({
+  label,
+  value,
+  onChange,
+  disabled,
+  required = false,
+  multiline = false,
+  type = "text",
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+  required?: boolean;
+  multiline?: boolean;
+  type?: React.HTMLInputTypeAttribute;
+}) {
+  const style: React.CSSProperties = {
+    width: "100%",
+    padding: "7px 9px",
+    border: "1px solid #c8c6c4",
+    borderRadius: 4,
+    background: disabled ? "#f3f2f1" : "#fff",
+    color: "#323130",
+    fontFamily: "inherit",
+    fontSize: 13,
+    lineHeight: 1.5,
+  };
+
+  return (
+    <label style={{ display: "block", marginBottom: 14 }}>
+      <span
+        style={{
+          display: "block",
+          marginBottom: 4,
+          color: "#a19f9d",
+          fontSize: 11,
+          letterSpacing: "0.5px",
+          textTransform: "uppercase",
+        }}
+      >
+        {label}{required ? " *" : ""}
+      </span>
+      {multiline ? (
+        <textarea
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          required={required}
+          rows={10}
+          style={{ ...style, resize: "vertical" }}
+        />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          required={required}
+          style={style}
+        />
+      )}
+    </label>
+  );
+}
+
 async function fetchCartArticleByUrl(cartId: string, url: string): Promise<CartArticle | null> {
-  try {
-    const auth = await getStoredAuth();
-    const headers: Record<string, string> = {};
-    if (auth) headers["Authorization"] = `Bearer ${auth.accessToken}`;
-    const resp = await fetch(`${BACKEND_BASE}/carts/${cartId}`, { headers });
-    if (!resp.ok) return null;
-    const cart: Cart = await resp.json();
-    return cart.articles.find((a) => a.url === url) ?? null;
-  } catch {
-    return null;
-  }
+  const cart = await getCart(cartId);
+  return cart.articles.find((article) => article.url === url) ?? null;
+}
+
+async function requestActiveTabExtraction(): Promise<void> {
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tabId = tabs[0]?.id;
+  if (!tabId) throw new Error("No active tab found.");
+
+  await new Promise<void>((resolve, reject) => {
+    chrome.tabs.sendMessage(tabId, { type: "RE_EXTRACT" }, () => {
+      if (!chrome.runtime.lastError) {
+        resolve();
+        return;
+      }
+
+      chrome.scripting
+        .executeScript({ target: { tabId }, files: ["content.js"] })
+        .then(() => resolve())
+        .catch(reject);
+    });
+  });
 }
 
 export default function ArticleView() {
@@ -52,11 +131,13 @@ export default function ArticleView() {
   const [addSuccess, setAddSuccess] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [cartArticleId, setCartArticleId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Stores the content-script message so it survives across re-renders
   const contentMsgRef = useRef<ArticleContentMessage | null>(null);
   // Tracks the page URL we've already processed to avoid duplicates
   const [pageUrl, setPageUrl] = useState<string | null>(null);
+  const [extractionVersion, setExtractionVersion] = useState(0);
 
   // ── If no active cart after loading, redirect to cart selection ──
   useEffect(() => {
@@ -74,7 +155,13 @@ export default function ArticleView() {
       setState({ status: "extracting" });
       setCartArticleId(null);
 
-      const existing = await fetchCartArticleByUrl(selectedCart.id, pageUrl);
+      let existing: CartArticle | null;
+      try {
+        existing = await fetchCartArticleByUrl(selectedCart.id, pageUrl);
+      } catch (error) {
+        if (!cancelled) setState({ status: "error", message: String(error) });
+        return;
+      }
       if (cancelled) return;
 
       if (existing) {
@@ -98,7 +185,18 @@ export default function ArticleView() {
     })();
 
     return () => { cancelled = true; };
-  }, [loadingCart, selectedCart?.id, pageUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [loadingCart, selectedCart?.id, pageUrl, extractionVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleRefresh() {
+    setRefreshing(true);
+    setState({ status: "extracting" });
+    try {
+      await requestActiveTabExtraction();
+    } catch (error) {
+      setRefreshing(false);
+      setState({ status: "error", message: String(error) });
+    }
+  }
 
   async function handleExtract() {
     const msg = contentMsgRef.current;
@@ -109,26 +207,11 @@ export default function ArticleView() {
   async function runInference(msg: ArticleContentMessage) {
     setState({ status: "inferring", url: msg.url });
     try {
-      const auth = await getStoredAuth();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (auth) headers["Authorization"] = `Bearer ${auth.accessToken}`;
-
       const content = msg.readableHtml
         ? msg.readableHtml
         : `${msg.readableTitle}\n\n${msg.readableText}`;
 
-      const resp = await fetch(BACKEND_URL, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ content, metaTags: msg.metaTags }),
-      });
-
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error ?? `HTTP ${resp.status}`);
-      }
-
-      const aiMeta = await resp.json();
+      const aiMeta = await inferArticle(content, msg.metaTags);
       setState({
         status: "success",
         data: {
@@ -147,25 +230,15 @@ export default function ArticleView() {
     function onMessage(msg: ArticleContentMessage) {
       if (msg?.type !== "ARTICLE_CONTENT") return;
       contentMsgRef.current = msg;
-      // Setting pageUrl triggers the URL-check effect above
       setPageUrl(msg.url);
+      setExtractionVersion((version) => version + 1);
+      setRefreshing(false);
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     chrome.runtime.onMessage.addListener(onMessage as any);
 
-    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-      const tabId = tabs[0]?.id;
-      if (!tabId) {
-        setState({ status: "error", message: "No active tab found." });
-        return;
-      }
-      chrome.tabs.sendMessage(tabId, { type: "RE_EXTRACT" }, () => {
-        if (chrome.runtime.lastError) {
-          chrome.scripting
-            .executeScript({ target: { tabId }, files: ["content.js"] })
-            .catch((err) => setState({ status: "error", message: String(err) }));
-        }
-      });
+    requestActiveTabExtraction().catch((error) => {
+      setState({ status: "error", message: String(error) });
     });
 
     return () => {
@@ -176,6 +249,10 @@ export default function ArticleView() {
 
   async function handleAddToCart() {
     if (!article) return;
+    if (!article.title?.trim() || !article.url.trim()) {
+      setAddError("Title and URL are required.");
+      return;
+    }
     if (!selectedCart) {
       navigate("/cart");
       return;
@@ -184,29 +261,7 @@ export default function ArticleView() {
     setAddError(null);
     setAddSuccess(false);
     try {
-      const auth = await getStoredAuth();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (auth) headers["Authorization"] = `Bearer ${auth.accessToken}`;
-      const resp = await fetch(`${BACKEND_BASE}/carts/${selectedCart.id}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({
-          op: "add_article",
-          article: {
-            title: article.title,
-            author: article.author,
-            source: article.source,
-            publishDate: article.publishDate,
-            body: article.body,
-            url: article.url,
-          },
-        }),
-      });
-      if (!resp.ok) {
-        const err = await resp.json().catch(() => ({}));
-        throw new Error(err.error ?? `HTTP ${resp.status}`);
-      }
-      const updated: Cart = await resp.json();
+      const updated = await addArticle(selectedCart.id, article);
       const added = updated.articles.find((a) => a.url === article.url);
       setCartArticleId(added?.id ?? null);
       setAddSuccess(true);
@@ -223,15 +278,7 @@ export default function ArticleView() {
     setAdding(true);
     setAddError(null);
     try {
-      const auth = await getStoredAuth();
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (auth) headers["Authorization"] = `Bearer ${auth.accessToken}`;
-      const resp = await fetch(`${BACKEND_BASE}/carts/${selectedCart.id}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ op: "remove_article", articleId: cartArticleId }),
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      await removeArticle(selectedCart.id, cartArticleId);
       setCartArticleId(null);
       // Reset to ready state so user sees Extract button
       const msg = contentMsgRef.current;
@@ -247,12 +294,53 @@ export default function ArticleView() {
   const article = state.status === "success" ? state.data : null;
   const isReady = state.status === "ready";
   const inCart = cartArticleId !== null;
+  const articleFieldsDisabled = inCart || adding || isLoading;
+  const canAddArticle = Boolean(article?.title?.trim() && article.url.trim());
+
+  function updateArticleField(
+    field: "title" | "author" | "source" | "publishDate" | "body" | "url",
+    value: string
+  ) {
+    setAddError(null);
+    setState((current) => {
+      if (current.status !== "success" || inCart) return current;
+      return {
+        status: "success",
+        data: {
+          ...current.data,
+          [field]: field === "url" ? value : value || null,
+        },
+      };
+    });
+  }
 
   return (
     <div className="view">
       <div className="view-header">
         <h1>Current Article</h1>
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={refreshing}
+            title="Re-read the current page"
+            aria-label="Re-read the current page"
+            style={{
+              width: 26,
+              height: 26,
+              border: "none",
+              borderRadius: 4,
+              background: "transparent",
+              color: "#0078d4",
+              cursor: refreshing ? "wait" : "pointer",
+              fontFamily: "inherit",
+              fontSize: 18,
+              lineHeight: 1,
+              opacity: refreshing ? 0.5 : 1,
+            }}
+          >
+            ↻
+          </button>
           {selectedCart && (
             <span
               onClick={() => navigate("/cart")}
@@ -274,27 +362,58 @@ export default function ArticleView() {
           <p style={{ fontSize: 13, color: "#a4262c", marginBottom: 12 }}>{state.message}</p>
         )}
 
-        <MetaField label="Title" value={article?.title ?? (isReady ? state.readableTitle : null)} />
-        <MetaField label="Author" value={article?.author ?? null} />
-        <MetaField label="Source" value={article?.source ?? null} />
-        <MetaField label="Date" value={article?.publishDate ?? null} />
-
-        {/* URL */}
-        <div style={{ marginBottom: 14 }}>
-          <p style={{ fontSize: 11, color: "#a19f9d", marginBottom: 4, textTransform: "uppercase", letterSpacing: "0.5px" }}>URL</p>
-          {(article?.url || isReady) ? (
-            <a
-              href={article?.url ?? (state as { url: string }).url}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ fontSize: 12, color: "#0078d4", wordBreak: "break-all" }}
-            >
-              {article?.url ?? (state as { url: string }).url}
-            </a>
-          ) : (
-            <div className="skeleton-block" />
-          )}
-        </div>
+        {article ? (
+          <>
+            <EditableField
+              label="Title"
+              value={article.title ?? ""}
+              onChange={(value) => updateArticleField("title", value)}
+              disabled={articleFieldsDisabled}
+              required
+            />
+            <EditableField
+              label="Author"
+              value={article.author ?? ""}
+              onChange={(value) => updateArticleField("author", value)}
+              disabled={articleFieldsDisabled}
+            />
+            <EditableField
+              label="Source"
+              value={article.source ?? ""}
+              onChange={(value) => updateArticleField("source", value)}
+              disabled={articleFieldsDisabled}
+            />
+            <EditableField
+              label="Date"
+              value={article.publishDate ?? ""}
+              onChange={(value) => updateArticleField("publishDate", value)}
+              disabled={articleFieldsDisabled}
+            />
+            <EditableField
+              label="URL"
+              value={article.url}
+              onChange={(value) => updateArticleField("url", value)}
+              disabled={articleFieldsDisabled}
+              required
+              type="url"
+            />
+            <EditableField
+              label="Article"
+              value={article.body ?? ""}
+              onChange={(value) => updateArticleField("body", value)}
+              disabled={articleFieldsDisabled}
+              multiline
+            />
+          </>
+        ) : (
+          <>
+            <MetaField label="Title" value={isReady ? state.readableTitle : null} />
+            <MetaField label="Author" value={null} />
+            <MetaField label="Source" value={null} />
+            <MetaField label="Date" value={null} />
+            <MetaField label="URL" value={isReady ? state.url : null} />
+          </>
+        )}
 
         {/* Ready-state prompt */}
         {isReady && (
@@ -303,19 +422,13 @@ export default function ArticleView() {
           </p>
         )}
 
-        {/* Full article body */}
-        {!isReady && (
+        {/* Full article body loading state */}
+        {!isReady && !article && (
           <div style={{ marginTop: 8 }}>
             <p style={{ fontSize: 11, color: "#a19f9d", marginBottom: 6, textTransform: "uppercase", letterSpacing: "0.5px" }}>Article</p>
-            {article?.body ? (
-              <p style={{ fontSize: 13, color: "#323130", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>{article.body}</p>
-            ) : (
-              <>
-                <div className="skeleton-block" />
-                <div className="skeleton-block" />
-                <div className="skeleton-block short" />
-              </>
-            )}
+            <div className="skeleton-block" />
+            <div className="skeleton-block" />
+            <div className="skeleton-block short" />
           </div>
         )}
       </div>
@@ -328,7 +441,12 @@ export default function ArticleView() {
           <p style={{ fontSize: 12, color: "#107c10", marginBottom: 8 }}>✓ Added to "{selectedCart?.name}"</p>
         )}
         <button
-          disabled={(!article && !isReady) || adding || isLoading}
+          disabled={
+            (!article && !isReady) ||
+            Boolean(article && !inCart && !canAddArticle) ||
+            adding ||
+            isLoading
+          }
           onClick={
             isReady
               ? handleExtract
@@ -350,9 +468,21 @@ export default function ArticleView() {
             borderRadius: 4,
             padding: "10px 0",
             fontSize: 14,
-            cursor: (article || isReady) && !adding && !isLoading ? "pointer" : "not-allowed",
+            cursor:
+              (article || isReady) &&
+              (isReady || inCart || canAddArticle) &&
+              !adding &&
+              !isLoading
+                ? "pointer"
+                : "not-allowed",
             fontFamily: "inherit",
-            opacity: (article || isReady) && !adding && !isLoading ? 1 : 0.6,
+            opacity:
+              (article || isReady) &&
+              (isReady || inCart || canAddArticle) &&
+              !adding &&
+              !isLoading
+                ? 1
+                : 0.6,
           }}
         >
           {adding
@@ -379,6 +509,7 @@ export default function ArticleView() {
         <NavLink to="/article" className={({ isActive }) => isActive ? "active" : ""}>
           📄 Article
         </NavLink>
+        <NavLink to="/settings">⚙ Settings</NavLink>
       </nav>
     </div>
   );
